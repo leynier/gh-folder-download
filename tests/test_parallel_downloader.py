@@ -74,10 +74,7 @@ def _task(tmp_path: Path, body: bytes, sha: str | None = None) -> DownloadTask:
     )
 
 
-@pytest.mark.asyncio
-async def test_transient_status_is_retried(monkeypatch, tmp_path):
-    body = b"verified content"
-    session = FakeSession([FakeResponse(503), FakeResponse(200, body)])
+async def _download_without_waiting(monkeypatch, session, task):
     downloader = ParallelDownloader(
         verify_integrity=True,
         use_cache=False,
@@ -91,7 +88,14 @@ async def test_transient_status_is_retried(monkeypatch, tmp_path):
         pass
 
     monkeypatch.setattr("gh_folder_download.parallel_downloader.asyncio.sleep", no_wait)
-    result = await downloader._download_with_retries(cast(Any, session), _task(tmp_path, body), time.time())
+    return await downloader._download_with_retries(cast(Any, session), task, time.time())
+
+
+@pytest.mark.asyncio
+async def test_transient_status_is_retried(monkeypatch, tmp_path):
+    body = b"verified content"
+    session = FakeSession([FakeResponse(503), FakeResponse(200, body)])
+    result = await _download_without_waiting(monkeypatch, session, _task(tmp_path, body))
 
     assert result.success is True
     assert session.calls == 2
@@ -107,20 +111,7 @@ async def test_partial_file_is_removed_before_retry(monkeypatch, tmp_path):
             FakeResponse(200, body),
         ]
     )
-    downloader = ParallelDownloader(
-        verify_integrity=True,
-        use_cache=False,
-        show_progress=False,
-        quiet=True,
-        max_retries=2,
-        retry_delay=0.01,
-    )
-
-    async def no_wait(delay):
-        pass
-
-    monkeypatch.setattr("gh_folder_download.parallel_downloader.asyncio.sleep", no_wait)
-    result = await downloader._download_with_retries(cast(Any, session), _task(tmp_path, body), time.time())
+    result = await _download_without_waiting(monkeypatch, session, _task(tmp_path, body))
 
     assert result.success is True
     assert (tmp_path / "file.txt").read_bytes() == body

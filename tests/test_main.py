@@ -148,7 +148,10 @@ def test_success_logs_filter_and_cache_counts(monkeypatch, tmp_path):
     logger = Mock()
     monkeypatch.setattr(main, "setup_logger", Mock(return_value=logger))
 
-    def download(**_kwargs):
+    captured = {}
+
+    def download(**kwargs):
+        captured.update(kwargs)
         return {
             "total_files": 3,
             "total_size": 10,
@@ -193,6 +196,15 @@ def test_success_logs_filter_and_cache_counts(monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     assert logger.info.call_count == 2
     logger.success.assert_called_once()
+    assert captured["max_concurrent"] == 1
+    assert captured["use_cache"] is False
+    assert captured["verify_integrity"] is False
+    assert captured["show_progress"] is False
+    filters = captured["file_filter"].config
+    assert (filters.include_extensions, filters.exclude_extensions) == ([".py"], [".log"])
+    assert (filters.include_patterns, filters.exclude_patterns) == (["src/**"], ["tests/**"])
+    assert (filters.min_size_bytes, filters.max_size_bytes) == (1024, 1024 * 1024)
+    assert filters.exclude_binary and filters.exclude_large_files and filters.respect_gitignore
 
 
 def test_disabled_rate_limiting_uses_plain_github(monkeypatch, tmp_path):
@@ -228,14 +240,14 @@ def test_disabled_rate_limiting_uses_plain_github(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("error", "expected"),
+    ("error", "expected", "exit_code"),
     [
-        (ValidationError("bad input"), "Input/configuration failure"),
-        (DownloadOperationError("offline"), "Operational failure"),
-        (RuntimeError("boom"), "Unexpected failure"),
+        (ValidationError("bad input"), "Input/configuration failure", 2),
+        (DownloadOperationError("offline"), "Operational failure", 1),
+        (RuntimeError("boom"), "Unexpected failure", 1),
     ],
 )
-def test_verbose_error_paths_log_traceback(monkeypatch, tmp_path, error, expected):
+def test_verbose_error_paths_log_traceback(monkeypatch, tmp_path, error, expected, exit_code):
     logger = Mock()
     monkeypatch.setattr(main, "setup_logger", Mock(return_value=logger))
     monkeypatch.setattr(main, "create_file_filter", Mock(side_effect=error))
@@ -244,7 +256,7 @@ def test_verbose_error_paths_log_traceback(monkeypatch, tmp_path, error, expecte
         ["--url", "https://github.com/user/repo", "--output", str(tmp_path), "--verbose"],
     )
 
-    assert result.exit_code in (1, 2)
+    assert result.exit_code == exit_code
     assert any(call.args[0] == expected for call in logger.debug.call_args_list)
 
 

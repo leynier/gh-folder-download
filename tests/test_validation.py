@@ -20,8 +20,8 @@ class TestValidateGitHubURL:
         org, repo, branch, path = self.validator.validate_github_url("https://github.com/leynier/gh-folder-download")
         assert org == "leynier"
         assert repo == "gh-folder-download"
-        assert branch is None or branch == "main"  # Default branch handling
-        assert path is None or path == ""
+        assert branch is None
+        assert path == ""
 
     def test_validate_github_url_with_branch(self):
         """Test URL with branch specified."""
@@ -103,14 +103,12 @@ class TestValidateOutputPath:
         result = self.validator.validate_output_path(tmp_path)
         assert result == tmp_path
 
-    def test_validate_output_path_creates_dir(self, tmp_path):
-        """Test creates directory if missing."""
+    def test_validate_output_path_creates_missing_parent(self, tmp_path):
         new_dir = tmp_path / "parent" / "new_folder"
         assert not new_dir.exists()
         result = self.validator.validate_output_path(new_dir, create_if_missing=True)
         assert result == new_dir
-        # Check directory was created (or is at least usable)
-        assert result.is_dir() or result.parent.exists()
+        assert result.parent.is_dir()
 
     def test_validate_output_path_not_writable(self, tmp_path):
         """Test raises error for non-writable paths."""

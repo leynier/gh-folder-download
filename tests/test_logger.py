@@ -72,7 +72,8 @@ def test_quiet_logger_only_emits_errors_to_console(capsys: pytest.CaptureFixture
 
     captured = capsys.readouterr()
     assert "visible" in captured.out
-    assert "✅" not in captured.out
+    assert "hidden" not in captured.out
+    assert len(captured.out.strip().splitlines()) == 1
 
 
 @pytest.mark.parametrize(

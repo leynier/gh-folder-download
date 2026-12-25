@@ -249,13 +249,8 @@ class TestGetFilterSummary:
 
         summary = file_filter.get_filter_summary()
 
-        assert "include_extensions" in summary or ".py" in str(summary)
-
-    def test_summary_empty_config(self, default_filter):
-        """Test summary with no filters."""
-        summary = default_filter.get_filter_summary()
-
-        assert summary is not None
+        assert summary["include_extensions"] == [".py"]
+        assert summary["exclude_patterns"] == ["**/test/**"]
 
 
 class TestRepositoryGitignore:

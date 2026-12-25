@@ -121,23 +121,18 @@ class TestIsRetryable:
         self.handler = RetryHandler()
 
     def test_connection_error_is_retryable(self):
-        """Test ConnectionError is retryable."""
         assert self.handler._is_retryable(ConnectionError("test")) is True
 
     def test_timeout_error_is_retryable(self):
-        """Test TimeoutError is retryable."""
         assert self.handler._is_retryable(TimeoutError("test")) is True
 
     def test_os_error_is_retryable(self):
-        """Test OSError is retryable."""
         assert self.handler._is_retryable(OSError("Network unreachable")) is True
 
     def test_value_error_not_retryable(self):
-        """Test ValueError is not retryable."""
         assert self.handler._is_retryable(ValueError("test")) is False
 
     def test_key_error_not_retryable(self):
-        """Test KeyError is not retryable."""
         assert self.handler._is_retryable(KeyError("test")) is False
 
     def test_github_status_and_temporary_message_are_retryable(self):
