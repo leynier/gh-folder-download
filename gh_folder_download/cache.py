@@ -2,6 +2,7 @@
 Intelligent caching system for gh-folder-download.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -192,13 +193,8 @@ class DownloadCache:
                 return False
 
             if cache_entry.checksums.get("sha256"):
-                import hashlib
-
-                hasher = hashlib.sha256()
                 with open(blob_path, "rb") as file:
-                    while chunk := file.read(8192):
-                        hasher.update(chunk)
-                digest = hasher.hexdigest()
+                    digest = hashlib.file_digest(file, "sha256").hexdigest()
                 if digest != cache_entry.checksums["sha256"]:
                     self.logger.warning(f"Cached blob checksum mismatch for {file_path}")
                     self._invalidate_sha(cache_entry.sha)

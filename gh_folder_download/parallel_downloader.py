@@ -133,10 +133,8 @@ class ParallelDownloader:
         if not download_tasks:
             return []
 
-        # Calculate total size
         total_bytes = sum(task.expected_size or 0 for task in download_tasks)
 
-        # Start progress tracking
         self.progress_tracker.start_session(len(download_tasks), total_bytes)
 
         self.logger.info(f"Starting parallel download of {len(download_tasks)} files")
@@ -144,40 +142,31 @@ class ParallelDownloader:
 
         start_time = time.time()
 
-        # Create semaphore to limit concurrent downloads
         semaphore = asyncio.Semaphore(self.max_concurrent_downloads)
 
-        # Create aiohttp session with timeout
         timeout_config = aiohttp.ClientTimeout(total=self.timeout)
 
         async with aiohttp.ClientSession(timeout=timeout_config) as session:
-            # Create download coroutines
             download_coroutines = [self._download_single_file(session, semaphore, task) for task in download_tasks]
 
-            # Execute downloads concurrently
             results = await asyncio.gather(*download_coroutines, return_exceptions=True)
 
-            # Process results and handle exceptions
             processed_results: list[DownloadResult] = []
             for i, result in enumerate(results):
                 if isinstance(result, BaseException):
-                    # Handle exceptions from asyncio.gather
                     error_result = DownloadResult(
                         task=download_tasks[i],
                         success=False,
                         error=str(result),
                     )
                     processed_results.append(error_result)
-                    # Update progress for failed download
                     self.progress_tracker.complete_file(download_tasks[i].file_path, success=False)
                 else:
                     processed_results.append(result)
 
-        # Update global statistics
         total_time = time.time() - start_time
         self._update_stats(processed_results, total_time)
 
-        # Finalize cache and progress
         if self.cache:
             self.cache.finalize()
 
@@ -318,7 +307,7 @@ class ParallelDownloader:
             local_file_path=task.local_path,
         )
 
-    async def _verify_file_integrity(self, task: DownloadTask, file_path: Path | None = None) -> bool:
+    async def _verify_file_integrity(self, task: DownloadTask, file_path: Path) -> bool:
         """Verify file integrity in a thread pool."""
         if not self.integrity_checker:
             return True
@@ -326,10 +315,8 @@ class ParallelDownloader:
 
         def verify():
             try:
-                checked_path = file_path or task.local_path
-                integrity_checker.verify_file_size(checked_path, task.expected_size)
-                integrity_checker.verify_git_blob_sha(checked_path, task.sha)
-                integrity_checker.verify_file_content(checked_path)
+                integrity_checker.verify_file_size(file_path, task.expected_size)
+                integrity_checker.verify_git_blob_sha(file_path, task.sha)
                 return True
             except IntegrityError as e:
                 self.logger.error(f"Integrity verification failed for {task.file_path}: {e}")

@@ -47,8 +47,7 @@ dev = [
 required-version = ">=0.13.5"
 
 [tool.pytest.ini_options]
-minversion = "6.0"
-addopts = "-ra -q --asyncio-mode=auto --ignore=tests/downloads -m 'not integration' --cov=gh_folder_download --cov-report=term-missing --cov-fail-under=100"
+addopts = "-ra -q --asyncio-mode=auto -m 'not integration' --cov=gh_folder_download --cov-report=term-missing --cov-fail-under=100"
 testpaths = ["tests"]
 markers = [
     "integration: marks tests as integration tests (require internet, may be slow)",

@@ -199,31 +199,25 @@ class FileIntegrityChecker:
         }
 
         try:
-            # Basic file checks
             stat = file_path.stat()
             results["size_bytes"] = stat.st_size
             results["is_empty"] = stat.st_size == 0
 
-            # Check if file is readable
             try:
                 with open(file_path, "rb") as f:
-                    # Read first few bytes to check content
                     first_bytes = f.read(8192)
                     results["is_readable"] = True
 
                     # Check for null bytes (indicating binary file)
                     results["has_null_bytes"] = b"\x00" in first_bytes
 
-                    # Simple binary detection
                     if first_bytes:
-                        # Count non-printable characters
                         non_printable = sum(1 for b in first_bytes if b < 32 and b not in [9, 10, 13])
                         results["appears_binary"] = non_printable > len(first_bytes) * 0.1
 
             except OSError:
                 results["is_readable"] = False
 
-            # Log results
             if results["is_empty"]:
                 self.logger.warning(f"File is empty: {file_path}")
             elif not results["is_readable"]:
