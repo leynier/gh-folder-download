@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import shutil
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, NamedTuple, TypedDict
 
 from github import GithubException
 from github.ContentFile import ContentFile
@@ -17,6 +18,9 @@ from .logger import get_logger
 from .parallel_downloader import DownloadTask, ParallelDownloader
 from .rate_limiter import RateLimitedGitHubClient
 from .retry import APIRetryHandler, DownloadRetryHandler, RetryError
+
+# The contents API silently drops everything after this many entries of a directory.
+CONTENTS_API_LIMIT = 1000
 
 
 class DownloadOperationError(Exception):
@@ -61,6 +65,43 @@ def resolve_ref_and_path(repository: Repository, tree_segments: tuple[str, ...])
             continue
         return ref, sha, "/".join(tree_segments[split_at:])
     raise ValueError(f"Could not resolve a branch or tag from {'/'.join(tree_segments)!r}")
+
+
+class _Directory(NamedTuple):
+    """A directory entry that the contents API left out."""
+
+    name: str
+    path: str
+    type: str = "dir"
+
+
+def _list_directory(repository: Repository, sha: str, path: str, api_call: Callable[..., Any]) -> Any:
+    """List a directory completely, including what the contents API truncates."""
+    contents = api_call(
+        lambda: repository.get_contents(path, ref=sha),
+        f"get directory contents for {path or '/'}",
+    )
+    if isinstance(contents, ContentFile) or len(contents) < CONTENTS_API_LIMIT:
+        return contents
+
+    tree = api_call(lambda: repository.get_git_tree(f"{sha}:{path}"), f"get directory tree for {path or '/'}")
+    if tree.raw_data.get("truncated"):
+        raise DownloadOperationError(f"GitHub cannot list every entry of {path or '/'}")
+    listed = {entry.name for entry in contents}
+    for item in tree.tree:
+        if item.path in listed:
+            continue
+        item_path = f"{path}/{item.path}" if path else item.path
+        if item.type == "tree":
+            contents.append(_Directory(item.path, item_path))
+        else:
+            contents.append(
+                api_call(
+                    lambda item_path=item_path: repository.get_contents(item_path, ref=sha),
+                    f"get file metadata for {item_path}",
+                )
+            )
+    return contents
 
 
 def resolve_destination(repository: Repository, path: str, output: Path) -> Path:
@@ -119,10 +160,7 @@ def download_folder_parallel(
     def collect_tasks(remote_path: str, local_root: Path) -> None:
         nonlocal filtered_files
         try:
-            contents = api_call(
-                lambda: repository.get_contents(remote_path, ref=sha),
-                f"get directory contents for {remote_path or '/'}",
-            )
+            contents = _list_directory(repository, sha, remote_path, api_call)
         except RetryError as error:
             raise DownloadOperationError(str(error)) from error
 
