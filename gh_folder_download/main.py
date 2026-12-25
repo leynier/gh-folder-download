@@ -161,14 +161,11 @@ def download_command(
         if rate_limiting_disabled:
             github = Github(auth=Auth.Token(effective_token)) if effective_token else Github()
             github_client = None
-            repository = api_retry.retry_api_call(
-                lambda: github.get_repo(f"{parsed_url.owner}/{parsed_url.repository}"), "get repository"
-            )
         else:
-            github_client = RateLimitedGitHubClient(effective_token, effective_rate_buffer)
-            repository = api_retry.retry_api_call(
-                lambda: github_client.get_repo(f"{parsed_url.owner}/{parsed_url.repository}"), "get repository"
-            )
+            github = github_client = RateLimitedGitHubClient(effective_token, effective_rate_buffer)
+        repository = api_retry.retry_api_call(
+            lambda: github.get_repo(f"{parsed_url.owner}/{parsed_url.repository}"), "get repository"
+        )
 
         resolved_ref, sha, path = _resolve_ref_path(
             repository,

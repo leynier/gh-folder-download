@@ -6,7 +6,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from gh_folder_download import validation as validation_module
 from gh_folder_download.validation import InputValidator, ParsedGitHubURL, ValidationError
 
 
@@ -91,17 +90,6 @@ class TestValidateGitHubURL:
     def test_strips_exact_git_suffix(self):
         parsed = self.validator.parse_github_url("https://github.com/user/repo.git")
         assert parsed == ParsedGitHubURL("user", "repo")
-
-    def test_url_parser_failures_are_wrapped(self, monkeypatch):
-        monkeypatch.setattr(validation_module, "urlparse", Mock(side_effect=ValueError("bad parse")))
-        with pytest.raises(ValidationError, match="Malformed URL"):
-            self.validator.parse_github_url("https://github.com/user/repo")
-
-    def test_parsed_domain_must_be_github(self, monkeypatch):
-        parsed = Mock(netloc="example.com", query="", fragment="")
-        monkeypatch.setattr(validation_module, "urlparse", Mock(return_value=parsed))
-        with pytest.raises(ValidationError, match="Invalid GitHub domain"):
-            self.validator.parse_github_url("https://github.com/user/repo")
 
 
 class TestValidateOutputPath:
@@ -275,13 +263,6 @@ class TestValidateLogFilePath:
 class TestValidationHelpers:
     def setup_method(self):
         self.validator = InputValidator()
-
-    @pytest.mark.parametrize("ref", ["", ".main", "main.", "bad ref", "bad..ref", "bad\x7fref"])
-    def test_invalid_git_refs(self, ref):
-        assert self.validator._is_valid_git_ref(ref) is False
-
-    def test_valid_git_ref(self):
-        assert self.validator._is_valid_git_ref("feature/topic") is True
 
     @pytest.mark.parametrize("path", ["bad\x00path", "bad\\path", "/absolute", "a//b", "a/./b", "a/../b"])
     def test_invalid_repository_paths(self, path):

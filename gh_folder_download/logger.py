@@ -144,7 +144,7 @@ class GHFolderLogger:
         self.logger.info(f"SUMMARY: {total_files} files, {self._format_size(total_size)}, {duration:.2f}s, {speed}")
 
     @staticmethod
-    def _format_size(size_bytes: int | None) -> str:
+    def _format_size(size_bytes: float | None) -> str:
         """Format file size in human readable format."""
         if size_bytes is None:
             return "Unknown"

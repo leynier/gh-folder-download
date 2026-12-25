@@ -176,13 +176,11 @@ class FileFilter:
         """Check extension include/exclude filters."""
         file_ext = Path(file_path).suffix.lower()
 
-        # If include extensions are specified, file must match one of them
         if self.config.include_extensions:
             include_match = any(file_ext == ext.lower() for ext in self.config.include_extensions)
             if not include_match:
                 return False
 
-        # If exclude extensions are specified, file must not match any of them
         if self.config.exclude_extensions:
             exclude_match = any(file_ext == ext.lower() for ext in self.config.exclude_extensions)
             if exclude_match:
@@ -192,13 +190,11 @@ class FileFilter:
 
     def _check_pattern_filters(self, file_path: str) -> bool:
         """Check pattern include/exclude filters."""
-        # If include patterns are specified, file must match at least one
         if self.include_patterns:
             include_match = any(pattern.match(file_path) for pattern in self.include_patterns)
             if not include_match:
                 return False
 
-        # If exclude patterns are specified, file must not match any
         if self.exclude_patterns:
             exclude_match = any(pattern.match(file_path) for pattern in self.exclude_patterns)
             if exclude_match:
@@ -211,11 +207,9 @@ class FileFilter:
         if file_size is None:
             return True  # Can't filter if size is unknown
 
-        # Check minimum size
         if self.config.min_size_bytes is not None and file_size < self.config.min_size_bytes:
             return False
 
-        # Check maximum size
         return not (self.config.max_size_bytes is not None and file_size > self.config.max_size_bytes)
 
     def _check_binary_filter(self, file_path: str, content_file: ContentFile | None = None) -> bool:
@@ -229,12 +223,7 @@ class FileFilter:
             return False
 
         # Check GitHub's file type detection if available
-        return not (
-            content_file
-            and hasattr(content_file, "type")
-            and content_file.type == "file"
-            and self._is_likely_binary_name(file_path)
-        )
+        return not (content_file and content_file.type == "file" and self._is_likely_binary_name(file_path))
 
     def _check_large_file_filter(self, file_size: int | None) -> bool:
         """Check large file filter (10MB default)."""
@@ -266,14 +255,7 @@ class FileFilter:
             anchored = rule.startswith("/")
             rule = rule.lstrip("/")
             prefix = f"{base}/" if base else ""
-            if anchored or "/" in rule.rstrip("/"):
-                scoped = f"{prefix}{rule}"
-            else:
-                scoped = f"{prefix}**/{rule}"
-                # A double-star prefix does not match a file immediately inside
-                # the base directory with every matcher implementation.
-                direct = f"{prefix}{rule}"
-                self.gitignore_rules.append(f"!{direct}" if negated else direct)
+            scoped = f"{prefix}{rule}" if anchored or "/" in rule.rstrip("/") else f"{prefix}**/{rule}"
             self.gitignore_rules.append(f"!{scoped}" if negated else scoped)
         self.gitignore_spec = GitIgnoreSpec.from_lines(self.gitignore_rules)
 

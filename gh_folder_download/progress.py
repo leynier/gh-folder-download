@@ -23,7 +23,7 @@ from rich.progress import (
 )
 from rich.table import Table
 
-from .logger import get_logger
+from .logger import GHFolderLogger, get_logger
 
 
 @dataclass
@@ -71,23 +71,29 @@ class DownloadStats:
         remaining_bytes = self.total_bytes - self.downloaded_bytes
         return remaining_bytes / self.download_speed_bps
 
+    def as_dict(self) -> dict[str, Any]:
+        """Return the statistics reported by the progress trackers."""
+        return {
+            "total_files": self.total_files,
+            "completed_files": self.completed_files,
+            "failed_files": self.failed_files,
+            "cached_files": self.cached_files,
+            "total_bytes": self.total_bytes,
+            "downloaded_bytes": self.downloaded_bytes,
+            "elapsed_time": self.elapsed_time,
+            "download_speed_bps": self.download_speed_bps,
+            "download_speed_mbps": self.download_speed_mbps,
+            "eta_seconds": self.eta_seconds,
+            "completion_percentage": self.completion_percentage,
+        }
+
     def format_bytes(self, bytes_value: int) -> str:
         """Format bytes in human-readable format."""
-        bytes_float = float(bytes_value)
-        for unit in ["B", "KB", "MB", "GB"]:
-            if bytes_float < 1024.0:
-                return f"{bytes_float:.1f} {unit}"
-            bytes_float /= 1024.0
-        return f"{bytes_float:.1f} TB"
+        return GHFolderLogger._format_size(bytes_value)
 
     def format_speed(self) -> str:
         """Format download speed."""
-        speed_bps = self.download_speed_bps
-        for unit in ["B/s", "KB/s", "MB/s", "GB/s"]:
-            if speed_bps < 1024.0:
-                return f"{speed_bps:.1f} {unit}"
-            speed_bps /= 1024.0
-        return f"{speed_bps:.1f} TB/s"
+        return f"{GHFolderLogger._format_size(self.download_speed_bps)}/s"
 
     def format_eta(self) -> str:
         """Format estimated time to completion."""
@@ -151,7 +157,6 @@ class ProgressTracker:
         self.stats.start_time = time.time()
 
         if not self.quiet:
-            # Create summary table
             summary_table = Table(title="Download Session", show_header=True, header_style="bold cyan")
             summary_table.add_column("Metric", style="bold")
             summary_table.add_column("Value", justify="right")
@@ -162,10 +167,8 @@ class ProgressTracker:
 
             self.console.print(Panel(summary_table, title="📊 Download Information", border_style="cyan"))
 
-            # Start progress display
             self.progress.start()
 
-            # Create overall task
             self.overall_task = self.progress.add_task(
                 "OVERALL",
                 total=total_bytes,
@@ -290,19 +293,7 @@ class ProgressTracker:
 
     def get_stats(self) -> dict[str, Any]:
         """Get current statistics as dictionary."""
-        return {
-            "total_files": self.stats.total_files,
-            "completed_files": self.stats.completed_files,
-            "failed_files": self.stats.failed_files,
-            "cached_files": self.stats.cached_files,
-            "total_bytes": self.stats.total_bytes,
-            "downloaded_bytes": self.stats.downloaded_bytes,
-            "elapsed_time": self.stats.elapsed_time,
-            "download_speed_bps": self.stats.download_speed_bps,
-            "download_speed_mbps": self.stats.download_speed_mbps,
-            "eta_seconds": self.stats.eta_seconds,
-            "completion_percentage": self.stats.completion_percentage,
-        }
+        return self.stats.as_dict()
 
 
 class SimpleProgressTracker:
@@ -367,16 +358,4 @@ class SimpleProgressTracker:
 
     def get_stats(self) -> dict[str, Any]:
         """Get current statistics."""
-        return {
-            "total_files": self.stats.total_files,
-            "completed_files": self.stats.completed_files,
-            "failed_files": self.stats.failed_files,
-            "cached_files": self.stats.cached_files,
-            "total_bytes": self.stats.total_bytes,
-            "downloaded_bytes": self.stats.downloaded_bytes,
-            "elapsed_time": self.stats.elapsed_time,
-            "download_speed_bps": self.stats.download_speed_bps,
-            "download_speed_mbps": self.stats.download_speed_mbps,
-            "eta_seconds": self.stats.eta_seconds,
-            "completion_percentage": self.stats.completion_percentage,
-        }
+        return self.stats.as_dict()

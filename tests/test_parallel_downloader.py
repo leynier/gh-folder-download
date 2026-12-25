@@ -305,12 +305,12 @@ async def test_verify_file_integrity_paths(tmp_path):
     task = _task(tmp_path, b"body")
     task.local_path.write_bytes(b"body")
     downloader = ParallelDownloader(use_cache=False, verify_integrity=False)
-    assert await downloader._verify_file_integrity(task) is True
+    assert await downloader._verify_file_integrity(task, task.local_path) is True
 
     downloader.integrity_checker = Mock()
-    assert await downloader._verify_file_integrity(task) is True
+    assert await downloader._verify_file_integrity(task, task.local_path) is True
     downloader.integrity_checker.verify_file_size.side_effect = IntegrityError("bad size")
-    assert await downloader._verify_file_integrity(task) is False
+    assert await downloader._verify_file_integrity(task, task.local_path) is False
 
 
 @pytest.mark.asyncio

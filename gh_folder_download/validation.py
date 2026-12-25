@@ -67,14 +67,9 @@ class InputValidator:
             raise ValidationError("Invalid GitHub URL - must start with 'https://github.com/'")
 
         # Parse URL components
-        try:
-            parsed = urlparse(url)
-            if parsed.netloc != "github.com":
-                raise ValidationError("Invalid GitHub domain")
-            if parsed.query or parsed.fragment:
-                raise ValidationError("GitHub URL must not contain a query string or fragment")
-        except Exception as e:
-            raise ValidationError(f"Malformed URL: {e}") from e
+        parsed = urlparse(url)
+        if parsed.query or parsed.fragment:
+            raise ValidationError("Malformed URL: GitHub URL must not contain a query string or fragment")
 
         # Extract path components
         path_parts = [unquote(part) for part in parsed.path.strip("/").split("/")]
@@ -126,7 +121,6 @@ class InputValidator:
         self.logger.debug(f"Validating output path: {output_path}")
 
         try:
-            # Resolve to absolute path
             abs_path = output_path.resolve()
 
             # Check if parent directory exists and is writable
@@ -141,11 +135,9 @@ class InputValidator:
             if not parent.is_dir():
                 raise ValidationError(f"Parent path is not a directory: {parent}")
 
-            # Check write permissions
             if not self._is_writable(parent):
                 raise ValidationError(f"No write permission for directory: {parent}")
 
-            # If output path exists, check if it's a directory
             if abs_path.exists() and not abs_path.is_dir():
                 raise ValidationError(f"Output path exists but is not a directory: {abs_path}")
 
@@ -252,20 +244,6 @@ class InputValidator:
 
         except (OSError, PermissionError) as e:
             raise ValidationError(f"Invalid log file path: {e}") from e
-
-    def _is_valid_git_ref(self, ref: str) -> bool:
-        """Check if a string is a valid Git reference name."""
-        if not ref or ref.startswith(".") or ref.endswith("."):
-            return False
-
-        # Check for invalid characters
-        invalid_chars = [" ", "~", "^", ":", "?", "*", "[", "\\", ".."]
-        for char in invalid_chars:
-            if char in ref:
-                return False
-
-        # Check for control characters
-        return not any(ord(c) < 32 or ord(c) == 127 for c in ref)
 
     def _is_valid_path(self, path: str) -> bool:
         """Check if a string is a valid file path."""

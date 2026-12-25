@@ -66,7 +66,6 @@ class GitHubRateLimiter:
 
         # Adaptive delay settings
         self._base_delay = 0.0
-        self._adaptive_delay = 0.0
         self._last_request_time = 0
 
         # Initialize rate limit info
