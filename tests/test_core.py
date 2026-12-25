@@ -160,13 +160,14 @@ def test_force_replaces_only_repository_destination(monkeypatch, tmp_path):
     assert (destination / "main.py").read_bytes() == b"new"
 
 
-def test_resolve_ref_uses_longest_valid_prefix():
+@pytest.mark.parametrize("missing_status", [404, 422])
+def test_resolve_ref_uses_longest_valid_prefix(missing_status):
     repository = _repository()
 
     def get_commit(ref):
         if ref == "feature/foo":
             return MagicMock(sha="resolved-sha")
-        raise GithubException(404, {"message": "not found"})
+        raise GithubException(missing_status, {"message": f"No commit found for SHA: {ref}"})
 
     repository.get_commit.side_effect = get_commit
     assert core.resolve_ref_and_path(repository, ("feature", "foo", "src")) == (
