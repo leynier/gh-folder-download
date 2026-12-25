@@ -336,6 +336,52 @@ def test_gitignore_loading_failure_is_operational(monkeypatch, tmp_path, error):
         _download_with_repository(monkeypatch, tmp_path, repository, file_filter=file_filter)
 
 
+def _tree(*entries: tuple[str, str], truncated: bool = False) -> MagicMock:
+    items = []
+    for path, kind in entries:
+        item = MagicMock(type=kind)
+        item.path = path
+        items.append(item)
+    return MagicMock(tree=items, raw_data={"truncated": truncated})
+
+
+@pytest.mark.parametrize("folder", ["", "types"])
+def test_directories_over_the_contents_limit_are_completed(monkeypatch, tmp_path, folder):
+    monkeypatch.setattr(core, "CONTENTS_API_LIMIT", 2)
+    prefix = f"{folder}/" if folder else ""
+    listings = {
+        folder: [_content(f"{prefix}a.txt", b"data"), _content(f"{prefix}b.txt", b"data")],
+        f"{prefix}c.txt": _content(f"{prefix}c.txt", b"data"),
+        f"{prefix}sub": [_content(f"{prefix}sub/d.txt", b"data")],
+    }
+    repository = _repository()
+    repository.get_contents.side_effect = lambda path, ref: listings[path]
+    repository.get_git_tree.return_value = _tree(
+        ("a.txt", "blob"), ("b.txt", "blob"), ("c.txt", "blob"), ("sub", "tree")
+    )
+
+    _SuccessfulDownloader.captured_tasks = []
+    monkeypatch.setattr(core, "ParallelDownloader", _SuccessfulDownloader)
+    core.download_folder_parallel(
+        repository, "sha", folder, tmp_path, False, 2, True, False, None, _one_attempt_retry(), True, False
+    )
+
+    paths = [task.file_path for task in _SuccessfulDownloader.captured_tasks]
+    assert paths == [f"{prefix}{name}" for name in ("a.txt", "b.txt", "c.txt", "sub/d.txt")]
+    repository.get_git_tree.assert_called_once_with(f"sha:{folder}")
+
+
+def test_directory_that_github_cannot_list_completely_is_rejected(monkeypatch, tmp_path):
+    monkeypatch.setattr(core, "CONTENTS_API_LIMIT", 1)
+    repository = _repository()
+    repository.get_contents.return_value = [_content("a.txt", b"data")]
+    repository.get_git_tree.return_value = _tree(("a.txt", "blob"), truncated=True)
+
+    with pytest.raises(core.DownloadOperationError, match="cannot list every entry"):
+        _download_with_repository(monkeypatch, tmp_path, repository)
+    assert not (tmp_path / "repo").exists()
+
+
 def test_missing_download_url_is_refetched(monkeypatch, tmp_path):
     repository = _repository()
     initial = _content("file.txt", b"data")
