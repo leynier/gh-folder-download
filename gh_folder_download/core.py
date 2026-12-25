@@ -42,7 +42,8 @@ def get_sha_for_branch_or_tag(repository: Repository, branch_or_tag: str) -> str
     try:
         return repository.get_commit(branch_or_tag).sha
     except GithubException as error:
-        if error.status == 404:
+        # GitHub answers 422 "No commit found for SHA", not 404, when a ref does not exist.
+        if error.status in {404, 422}:
             raise ValueError(f"No branch, tag, or commit named '{branch_or_tag}' exists in the repository") from error
         raise
 
