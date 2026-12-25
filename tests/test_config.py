@@ -17,7 +17,6 @@ def test_config_manager_defaults():
     manager = ConfigManager()
     config = manager.config
 
-    # Test defaults
     assert config.download.max_concurrent == 5
     assert config.download.timeout == 30
     assert config.cache.enabled is True
@@ -185,12 +184,30 @@ def test_all_environment_mappings(monkeypatch):
 
     config = ConfigManager().load_config()
 
-    assert config.download.chunk_size == 4096
-    assert config.download.retry_delay == 1.5
-    assert config.cache.auto_cleanup is False
-    assert config.rate_limit.buffer == 50
+    assert config.github_token == values["GITHUB_TOKEN"]
+    assert config.download.model_dump() == {
+        "max_concurrent": 4,
+        "timeout": 60,
+        "chunk_size": 4096,
+        "max_retries": 2,
+        "retry_delay": 1.5,
+        "verify_integrity": False,
+        "parallel_downloads": False,
+    }
+    assert config.cache.model_dump() == {
+        "enabled": False,
+        "max_size_gb": 2.5,
+        "max_age_days": 10,
+        "auto_cleanup": False,
+    }
+    assert (config.rate_limit.enabled, config.rate_limit.buffer) == (False, 50)
     assert config.paths.default_output == "downloads"
-    assert config.ui.verbosity == "WARNING"
+    assert config.ui.model_dump() == {
+        "show_progress": False,
+        "verbosity": "WARNING",
+        "use_colors": False,
+        "quiet_mode": True,
+    }
 
 
 @pytest.mark.parametrize(
@@ -278,3 +295,6 @@ def test_module_level_config_helpers(monkeypatch, tmp_path):
     assert config_module.load_config(path) is manager.config
     assert config_module.save_config(path) is True
     assert config_module.create_sample_config(path) is True
+    manager.load_config.assert_called_once_with(path)
+    manager.save_config.assert_called_once_with(path)
+    manager.create_sample_config.assert_called_once_with(path)

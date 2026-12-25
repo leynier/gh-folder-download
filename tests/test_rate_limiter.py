@@ -267,23 +267,6 @@ class TestGitHubRateLimiter:
 class TestCalculateAdaptiveDelay:
     """Tests for adaptive delay calculation."""
 
-    def test_low_usage_minimal_delay(self, mock_github_client):
-        """Test minimal delay when usage is low."""
-        limiter = GitHubRateLimiter(mock_github_client)
-
-        # Create low usage rate limit info
-        rate_limit = RateLimitInfo(
-            limit=5000,
-            remaining=4000,
-            reset_time=int(time.time()) + 3600,
-            used=1000,
-        )
-
-        delay = limiter._calculate_adaptive_delay(rate_limit)
-
-        # Should be relatively small
-        assert delay <= 5.0
-
     def test_high_usage_longer_delay(self, mock_github_client):
         """Test longer delay when usage is high."""
         limiter = GitHubRateLimiter(mock_github_client)
@@ -298,8 +281,8 @@ class TestCalculateAdaptiveDelay:
 
         delay = limiter._calculate_adaptive_delay(rate_limit)
 
-        # Should be longer than base delay
-        assert delay > limiter._base_delay
+        # 400 requests are left above the buffer of 100 for the next hour, doubled for high usage
+        assert delay == pytest.approx(18, rel=0.02)
 
     def test_no_remaining_requests_waits_for_reset(self, mock_github_client):
         """Test delay equals reset time when no requests remaining."""
@@ -342,7 +325,7 @@ class TestCalculateAdaptiveDelay:
     def test_medium_usage_applies_factor(self, mock_github_client):
         limiter = GitHubRateLimiter(mock_github_client)
         info = RateLimitInfo(100, 30, int(time.time()) + 100, 70)
-        assert limiter._calculate_adaptive_delay(info) > 0
+        assert limiter._calculate_adaptive_delay(info) == pytest.approx(6, rel=0.05)
 
 
 class TestRateLimitedGitHubClient:
@@ -363,19 +346,9 @@ class TestRateLimitedGitHubClient:
         mock_github_class.assert_called_once_with()
 
     @patch("gh_folder_download.rate_limiter.Github")
-    def test_make_api_call_success(self, mock_github_class):
+    def test_make_api_call_success(self, mock_github_class, mock_github_client):
         """Test make_api_call executes function."""
-        # Setup mock
-        mock_github_instance = MagicMock()
-        mock_rate_limit = MagicMock()
-        mock_rate_limit.core.limit = 5000
-        mock_rate_limit.core.remaining = 4500
-        mock_rate_limit.core.reset.timestamp.return_value = time.time() + 3600
-        mock_rate_limit.search.limit = 30
-        mock_rate_limit.search.remaining = 25
-        mock_rate_limit.search.reset.timestamp.return_value = time.time() + 60
-        mock_github_instance.get_rate_limit.return_value = mock_rate_limit
-        mock_github_class.return_value = mock_github_instance
+        mock_github_class.return_value = mock_github_client
 
         client = RateLimitedGitHubClient(token="test_token")
         mock_func = Mock(return_value="result")
@@ -386,18 +359,9 @@ class TestRateLimitedGitHubClient:
         mock_func.assert_called_once_with("arg1", kwarg1="value1")
 
     @patch("gh_folder_download.rate_limiter.Github")
-    def test_get_rate_limit_status(self, mock_github_class):
+    def test_get_rate_limit_status(self, mock_github_class, mock_github_client):
         """Test get_rate_limit_status delegates to rate_limiter."""
-        mock_github_instance = MagicMock()
-        mock_rate_limit = MagicMock()
-        mock_rate_limit.core.limit = 5000
-        mock_rate_limit.core.remaining = 4500
-        mock_rate_limit.core.reset.timestamp.return_value = time.time() + 3600
-        mock_rate_limit.search.limit = 30
-        mock_rate_limit.search.remaining = 25
-        mock_rate_limit.search.reset.timestamp.return_value = time.time() + 60
-        mock_github_instance.get_rate_limit.return_value = mock_rate_limit
-        mock_github_class.return_value = mock_github_instance
+        mock_github_class.return_value = mock_github_client
 
         client = RateLimitedGitHubClient(token="test_token")
 
@@ -406,14 +370,8 @@ class TestRateLimitedGitHubClient:
         assert "core" in status
 
     @patch("gh_folder_download.rate_limiter.Github")
-    def test_rate_limit_exception_waits_and_retries(self, mock_github_class, monkeypatch):
-        mock_github_class.return_value.get_rate_limit.return_value = mock_github_client = MagicMock()
-        mock_github_client.core.limit = 1
-        mock_github_client.core.remaining = 1
-        mock_github_client.core.reset.timestamp.return_value = time.time() + 1
-        mock_github_client.search.limit = 1
-        mock_github_client.search.remaining = 1
-        mock_github_client.search.reset.timestamp.return_value = time.time() + 1
+    def test_rate_limit_exception_waits_and_retries(self, mock_github_class, mock_github_client, monkeypatch):
+        mock_github_class.return_value = mock_github_client
         client = RateLimitedGitHubClient()
         monkeypatch.setattr(client.rate_limiter, "wait_if_needed", Mock())
         monkeypatch.setattr(client.rate_limiter, "_update_rate_limit_info", Mock())

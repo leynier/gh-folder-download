@@ -1,5 +1,5 @@
 from pathlib import Path
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, call
 
 import pytest
 from github import GithubException
@@ -40,7 +40,7 @@ def test_root_destination_is_repository_subdirectory(tmp_path):
     assert core.resolve_destination(repository, "", tmp_path) == tmp_path / "widget"
 
 
-def test_force_preserves_existing_destination_when_collection_fails(tmp_path):
+def test_force_preserves_existing_destination_when_collection_fails(monkeypatch, tmp_path):
     repository = _repository()
     repository.get_contents.side_effect = GithubException(500, {"message": "server error"})
     destination = tmp_path / "repo"
@@ -49,20 +49,7 @@ def test_force_preserves_existing_destination_when_collection_fails(tmp_path):
     marker.write_text("important")
 
     with pytest.raises(core.DownloadOperationError):
-        core.download_folder_parallel(
-            repository,
-            "sha",
-            "",
-            tmp_path,
-            True,
-            2,
-            True,
-            False,
-            None,
-            _one_attempt_retry(),
-            True,
-            False,
-        )
+        _download_with_repository(monkeypatch, tmp_path, repository, force=True)
 
     assert marker.read_text() == "important"
 
@@ -70,49 +57,11 @@ def test_force_preserves_existing_destination_when_collection_fails(tmp_path):
 def test_filters_are_applied_before_download(monkeypatch, tmp_path):
     repository = _repository()
     repository.get_contents.return_value = [_content("main.py", b"python"), _content("notes.txt", b"text")]
-    captured_tasks = []
+    file_filter = FileFilter(FilterConfig(include_extensions=[".py"]))
 
-    class FakeDownloader:
-        def __init__(self, **kwargs):
-            pass
+    stats = _download_with_repository(monkeypatch, tmp_path, repository, file_filter=file_filter)
 
-        async def download_files(self, tasks):
-            captured_tasks.extend(tasks)
-            results = []
-            for task in tasks:
-                task.local_path.parent.mkdir(parents=True, exist_ok=True)
-                task.local_path.write_bytes(b"python")
-                results.append(
-                    DownloadResult(
-                        task=task,
-                        success=True,
-                        bytes_downloaded=6,
-                        integrity_verified=True,
-                    )
-                )
-            return results
-
-        def get_stats(self):
-            return {}
-
-    monkeypatch.setattr(core, "ParallelDownloader", FakeDownloader)
-    stats = core.download_folder_parallel(
-        repository,
-        "sha",
-        "",
-        tmp_path,
-        False,
-        2,
-        True,
-        False,
-        None,
-        _one_attempt_retry(),
-        True,
-        False,
-        file_filter=FileFilter(FilterConfig(include_extensions=[".py"])),
-    )
-
-    assert [task.file_path for task in captured_tasks] == ["main.py"]
+    assert [task.file_path for task in _SuccessfulDownloader.captured_tasks] == ["main.py"]
     assert (tmp_path / "repo" / "main.py").exists()
     assert not (tmp_path / "repo" / "notes.txt").exists()
     assert stats["filtered_files"] == 1
@@ -127,37 +76,11 @@ def test_force_replaces_only_repository_destination(monkeypatch, tmp_path):
     destination.mkdir()
     (destination / "old.txt").write_text("old")
 
-    class FakeDownloader:
-        def __init__(self, **kwargs):
-            pass
-
-        async def download_files(self, tasks):
-            task = tasks[0]
-            task.local_path.write_bytes(b"new")
-            return [DownloadResult(task=task, success=True, bytes_downloaded=3, integrity_verified=True)]
-
-        def get_stats(self):
-            return {}
-
-    monkeypatch.setattr(core, "ParallelDownloader", FakeDownloader)
-    core.download_folder_parallel(
-        repository,
-        "sha",
-        "",
-        tmp_path,
-        True,
-        2,
-        True,
-        False,
-        None,
-        _one_attempt_retry(),
-        True,
-        False,
-    )
+    _download_with_repository(monkeypatch, tmp_path, repository, force=True)
 
     assert sentinel.read_text() == "keep"
     assert not (destination / "old.txt").exists()
-    assert (destination / "main.py").read_bytes() == b"new"
+    assert (destination / "main.py").read_bytes() == b"data"
 
 
 def test_resolve_ref_uses_longest_valid_prefix():
@@ -201,24 +124,11 @@ def test_resolve_destination_rejects_parent_traversal(tmp_path):
         core.resolve_destination(_repository(), "../outside", tmp_path)
 
 
-def test_existing_destination_requires_force(tmp_path):
+def test_existing_destination_requires_force(monkeypatch, tmp_path):
     destination = tmp_path / "repo"
     destination.mkdir()
     with pytest.raises(core.DownloadOperationError, match="Use --force"):
-        core.download_folder_parallel(
-            _repository(),
-            "sha",
-            "",
-            tmp_path,
-            False,
-            1,
-            False,
-            False,
-            None,
-            _one_attempt_retry(),
-            True,
-            False,
-        )
+        _download_with_repository(monkeypatch, tmp_path, _repository())
 
 
 class _SuccessfulDownloader:
@@ -248,15 +158,17 @@ class _SuccessfulDownloader:
         return {"average_speed_mbps": 1.0, "success_rate": 100.0, "cache_hit_rate": 50.0}
 
 
-def _download_with_repository(monkeypatch, tmp_path, repository, **kwargs):
+def _download_with_repository(
+    monkeypatch, tmp_path, repository, *, force=False, downloader=_SuccessfulDownloader, **kwargs
+):
     _SuccessfulDownloader.captured_tasks = []
-    monkeypatch.setattr(core, "ParallelDownloader", _SuccessfulDownloader)
+    monkeypatch.setattr(core, "ParallelDownloader", downloader)
     return core.download_folder_parallel(
         repository,
         "sha",
         "",
         tmp_path,
-        False,
+        force,
         2,
         True,
         False,
@@ -280,24 +192,11 @@ def test_rate_limiter_is_used_for_repository_calls(monkeypatch, tmp_path):
     assert (tmp_path / "repo").is_dir()
 
 
-def test_remote_path_must_be_directory(tmp_path):
+def test_remote_path_must_be_directory(monkeypatch, tmp_path):
     repository = _repository()
     repository.get_contents.return_value = _content("file.txt", b"data")
     with pytest.raises(core.DownloadOperationError, match="not a directory"):
-        core.download_folder_parallel(
-            repository,
-            "sha",
-            "",
-            tmp_path,
-            False,
-            1,
-            False,
-            False,
-            None,
-            _one_attempt_retry(),
-            True,
-            False,
-        )
+        _download_with_repository(monkeypatch, tmp_path, repository)
 
 
 def test_gitignore_rules_and_recursive_directories(monkeypatch, tmp_path):
@@ -305,7 +204,6 @@ def test_gitignore_rules_and_recursive_directories(monkeypatch, tmp_path):
     directory = MagicMock(type="dir", path="nested")
     directory.name = "nested"
     gitignore = _content("nested/.gitignore", b"ignored.txt\n")
-    gitignore.name = ".gitignore"
     decoded = _content("nested/.gitignore", b"ignored.txt\n")
     decoded.decoded_content = b"ignored.txt\n"
     file = _content("nested/cached.txt", b"data")
@@ -326,7 +224,6 @@ def test_gitignore_rules_and_recursive_directories(monkeypatch, tmp_path):
 def test_gitignore_loading_failure_is_operational(monkeypatch, tmp_path, error):
     repository = _repository()
     gitignore = _content(".gitignore", b"")
-    gitignore.name = ".gitignore"
     repository.get_contents.side_effect = [[gitignore], error]
     file_filter = Mock()
     file_filter.config.respect_gitignore = True
@@ -387,22 +284,8 @@ def test_failed_downloads_abort_install(monkeypatch, tmp_path):
         async def download_files(self, tasks):
             return [DownloadResult(tasks[0], False, error="offline")]
 
-    monkeypatch.setattr(core, "ParallelDownloader", FailedDownloader)
     with pytest.raises(core.DownloadOperationError, match=r"1 file\(s\) failed"):
-        core.download_folder_parallel(
-            repository,
-            "sha",
-            "",
-            tmp_path,
-            False,
-            1,
-            False,
-            False,
-            None,
-            _one_attempt_retry(),
-            True,
-            False,
-        )
+        _download_with_repository(monkeypatch, tmp_path, repository, downloader=FailedDownloader)
     assert not (tmp_path / "repo").exists()
 
 
@@ -432,6 +315,7 @@ def test_install_staging_removes_file_backup(tmp_path):
     staging.mkdir()
     core._install_staging(staging, destination)
     assert destination.is_dir()
+    assert list(tmp_path.iterdir()) == [destination]
 
 
 def test_install_staging_warns_when_backup_cleanup_fails(monkeypatch, tmp_path):
@@ -454,6 +338,7 @@ def test_compatibility_wrappers_delegate(monkeypatch, tmp_path):
     download = Mock(return_value=expected)
     monkeypatch.setattr(core, "download_folder_parallel", download)
     retry = _one_attempt_retry()
+    target = (repository, "sha", "", tmp_path, False)
 
     assert (
         core.download_folder_parallel_no_rate_limit(
@@ -463,4 +348,7 @@ def test_compatibility_wrappers_delegate(monkeypatch, tmp_path):
     )
     download_retry = DownloadRetryHandler(RetryConfig(max_attempts=4, base_delay=0.5))
     assert core.download_folder(repository, "sha", "", tmp_path, False, True, retry, download_retry, Mock()) is expected
-    assert download.call_count == 2
+    assert download.call_args_list == [
+        call(*target, 2, True, True, None, retry, True, False),
+        call(*target, 1, True, False, None, retry, False, False, max_retries=4, retry_delay=0.5),
+    ]

@@ -149,7 +149,6 @@ class TestDownloadCache:
         local_file = tmp_path / "test.txt"
         local_file.write_text("content")
 
-        # Add to cache
         download_cache.add_file_to_cache(
             repo_full_name="user/repo",
             file_path="src/main.py",
@@ -159,7 +158,6 @@ class TestDownloadCache:
             local_file_path=local_file,
         )
 
-        # Check if cached
         result = download_cache.is_file_cached(
             repo_full_name="user/repo",
             file_path="src/main.py",
@@ -176,7 +174,6 @@ class TestDownloadCache:
         local_file = tmp_path / "test.txt"
         local_file.write_text("content")
 
-        # Add to cache
         download_cache.add_file_to_cache(
             repo_full_name="user/repo",
             file_path="src/main.py",
@@ -232,6 +229,8 @@ class TestDownloadCache:
         )
 
         assert download_cache.is_file_cached("user/repo", "file.txt", "main", "abc123", 7, local) is False
+        assert not download_cache._get_blob_path("abc123").exists()
+        assert download_cache.cache_data == {}
 
     def test_restore_error_removes_requested_entry(self, download_cache, tmp_path, monkeypatch):
         local = tmp_path / "file.txt"
@@ -240,6 +239,7 @@ class TestDownloadCache:
         monkeypatch.setattr(cache_module.shutil, "copy2", Mock(side_effect=OSError("denied")))
 
         assert download_cache.is_file_cached("user/repo", "file.txt", "main", "abc123", 7, local) is False
+        assert download_cache.cache_data == {}
 
     def test_store_error_does_not_create_entry(self, download_cache, tmp_path, monkeypatch):
         local = tmp_path / "file.txt"
@@ -337,7 +337,6 @@ class TestCacheCleanup:
         local_file = tmp_path / "test.txt"
         local_file.write_text("content")
 
-        # Add to cache with old download time
         download_cache.add_file_to_cache(
             repo_full_name="user/repo",
             file_path="old_file.py",
@@ -349,8 +348,7 @@ class TestCacheCleanup:
 
         # Manually set old download time
         cache_key = download_cache._get_cache_key("user/repo", "old_file.py", "main")
-        if cache_key in download_cache.cache_data:
-            download_cache.cache_data[cache_key].download_time = time.time() - (40 * 24 * 3600)
+        download_cache.cache_data[cache_key].download_time = time.time() - (40 * 24 * 3600)
 
         # Clean with 30 day max age
         removed = download_cache.clean_cache(max_age_days=30)
